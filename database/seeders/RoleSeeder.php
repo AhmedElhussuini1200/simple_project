@@ -1,0 +1,130 @@
+<?php
+
+namespace Database\Seeders;
+
+
+use App\Models\Ability;
+use App\Models\Admin;
+use App\Models\Role;
+use Illuminate\Database\Seeder;
+
+class RoleSeeder extends Seeder
+{
+    /**
+     * Run the database seeds.
+     *
+     * @return void
+     */
+    public function run()
+    {
+        $categories = Role::$modules;
+        Ability::whereNotIn('category', $categories)->delete();
+
+        $actions = [
+            'view', //0
+            'show', //1
+            'create', //2
+            'update', //3
+            'delete', //4
+        ];
+
+
+        // indices of unused actions from the above array
+        $exceptions = [
+            'settings' => ['unused_actions' => [1, 2, 4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'roles' => ['unused_actions' => [4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'chats' => ['unused_actions' => [0, 2, 3, 4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'commission_tax' => ['unused_actions' => [1, 2, 4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'mobile_maintenance' => ['unused_actions' => [1, 2, 4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'penalties' => ['unused_actions' => [1, 2, 4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'recycle_bin' => ['unused_actions' => [1, 2, 3], 'extra_actions' => ['restore']],
+            'dashboard' => ['unused_actions' => [1, 2, 3, 4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'contact_us' => ['unused_actions' => [1, 2, 4], 'extra_actions' => []],
+            'inactive_orders' => ['unused_actions' => [2, 3], 'extra_actions' => []], // Includes view, show, delete
+            'users' => ['unused_actions' => [1, 2, 4], 'extra_actions' => ['upadate_status', 'is_valid']],
+            // 'missions' => ['unused_actions' => [2,4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'arbitrations' => ['unused_actions' => [2,4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            'transactions' => ['unused_actions' => [4], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            // 'unites' => ['unused_actions' => [], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            // 'contractItems' => ['unused_actions' => [], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+            // 'licensetypes' => ['unused_actions' => [], 'extra_actions' => []], // 1,2,4 are the indices of unused action from $actions array
+
+
+        ];
+
+
+        foreach ($categories as $category) {
+            $usedActions = array_merge($actions, $exceptions[$category]['extra_actions'] ?? []);
+            foreach ($exceptions[$category]['unused_actions'] ?? [] as $index) // remove the unused actions
+                unset($usedActions[$index]);
+            foreach (array_values($usedActions) as $action) {
+                Ability::firstOrCreate(
+                    ['name' => $action . '_' . str_replace(' ', '_', $category)],
+                    [
+                        'name' => $action . '_' . str_replace(' ', '_', $category),
+                        'category' => $category,
+                        'action' => $action,
+                    ]
+                );
+            }
+
+            $finalActions = array_map(fn($action) => $action . '_' . str_replace(' ', '_', $category), $usedActions);
+
+            // Step 2: حذف أي صلاحية في نفس الفئة مش ضمن القائمة المسموحة
+            Ability::where('category', $category)
+                ->whereNotIn('name', $finalActions)
+                ->delete();
+        }
+
+        if (Role::count() == 0) {
+
+            $superAdminRole = Role::firstOrCreate(
+                ['name_ar' => 'مدير تنفيذي',],
+                [
+                    'name_ar' => 'مدير تنفيذي',
+                    'name_en' => 'super admin',
+                ]
+            );
+
+
+            $adminRole = Role::firstOrCreate(
+                ['name_ar' => 'صلاحيات إفتراضية',],
+                [
+                    'name_ar' => 'صلاحيات إفتراضية',
+                    'name_en' => 'default roles',
+                ]
+            );
+
+
+            $superAdminAbilitiesIds = Ability::pluck('id');
+            $adminAbilitiesIds      = Ability::whereIn('category', ['admins', 'roles', 'settings'])->whereIn('action', ['view'])->get();
+            $superAdminRole->abilities()->sync($superAdminAbilitiesIds);
+            $adminRole->abilities()->sync($adminAbilitiesIds);
+
+            $superAdmin     = Admin::find(1);
+            $supportAccount = Admin::find(2);
+
+            $superAdminRoles     = $superAdmin->roles->pluck('id')->toArray();
+            $supportAccountRoles = $supportAccount->roles->pluck('id')->toArray();
+
+            if (!in_array(1, $superAdminRoles))
+                $superAdmin->assignRole($superAdminRole);
+
+            if (!in_array(2, $superAdminRoles))
+                $superAdmin->assignRole($adminRole);
+
+            if (!in_array(1, $supportAccountRoles))
+                $supportAccount->assignRole($superAdminRole);
+
+            if (!in_array(2, $supportAccountRoles))
+                $supportAccount->assignRole($adminRole);
+        } else {
+            $superAdminRole = Role::find(1);
+            $defaultRole    = Role::withoutGlobalScopes()->find(2);
+            $superAdminAbilitiesIds = Ability::pluck('id');
+            // $defaultAbilitiesIds    = Ability::whereIn('category', ['admins', 'roles', 'settings'])->whereIn('action', ['view'])->get();
+            $superAdminRole->abilities()->sync($superAdminAbilitiesIds);
+            // $defaultRole->abilities()->sync($defaultAbilitiesIds);
+        }
+    }
+}
